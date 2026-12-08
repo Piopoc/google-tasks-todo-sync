@@ -1,0 +1,53 @@
+name: Sync Google Tasks <-> Microsoft To Do
+
+on:
+  schedule:
+    # Ogni 5 minuti (il minimo consentito). La repo è pubblica, quindi i minuti
+    # di Actions sono illimitati. GitHub può ritardare le esecuzioni programmate.
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Sincronizza
+        run: python main.py
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
+          MS_REFRESH_TOKEN: ${{ secrets.MS_REFRESH_TOKEN }}
+          STATE_KEY: ${{ secrets.STATE_KEY }}
+          # Facoltativi (vedi README): GOOGLE_LIST_ID, MS_LIST_NAME, TIMEZONE
+          GOOGLE_LIST_ID: ${{ vars.GOOGLE_LIST_ID }}
+          MS_LIST_NAME: ${{ vars.MS_LIST_NAME }}
+          TIMEZONE: ${{ vars.TIMEZONE }}
+
+      - name: Salva lo stato
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- state.enc 2>/dev/null || true
+          git rm -q --cached --ignore-unmatch state.json
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: aggiorna stato sincronizzazione"
+          git push
