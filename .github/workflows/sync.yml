@@ -3,7 +3,8 @@ name: Sync Google Tasks <-> Microsoft To Do
 on:
   schedule:
     # Ogni 5 minuti (il minimo consentito). La repo è pubblica, quindi i minuti
-    # di Actions sono illimitati. GitHub può ritardare le esecuzioni programmate.
+    # di Actions sono illimitati. GitHub può ritardare (o saltare) le esecuzioni
+    # programmate: se smettono di partire, un commit su questo file le riattiva.
     - cron: "*/5 * * * *"
   workflow_dispatch: {}
 
