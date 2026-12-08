@@ -109,6 +109,23 @@ Sul telefono: **Promemoria → ☰ → Impostazioni → Sincronizza con Microsof
 
 ---
 
+## Avvio con cron-job.org
+
+Lo scheduler di GitHub (`schedule:` nel workflow) è inaffidabile, soprattutto sulle
+repo nuove: può ritardare di ore o non partire affatto. Per questo il workflow viene
+avviato ogni 5 minuti da [cron-job.org](https://cron-job.org) (gratuito), che chiama
+l'API di GitHub. Lo `schedule:` resta come riserva; `concurrency` evita sovrapposizioni.
+
+1. **Token GitHub** (<https://github.com/settings/personal-access-tokens/new>, tipo
+   *fine-grained*): accesso solo a questa repo, permesso **Actions: Read and write**
+   e nient'altro. Quando scade va rigenerato e aggiornato su cron-job.org.
+2. **Cronjob** su cron-job.org, ogni 5 minuti:
+   - URL: `https://api.github.com/repos/Piopoc/google-tasks-todo-sync/actions/workflows/sync.yml/dispatches`
+   - Metodo `POST`, body `{"ref":"main"}`
+   - Header: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`,
+     `X-GitHub-Api-Version: 2022-11-28`
+   - Risposta attesa: **204**. Un 401 indica un token scaduto o errato.
+
 ## Opzioni (facoltative)
 
 Impostabili come *Variables* della repo (Settings → Secrets and variables → Actions → Variables):
