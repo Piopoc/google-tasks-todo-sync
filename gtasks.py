@@ -1,8 +1,7 @@
 """Client minimale per l'API di Google Tasks."""
 from __future__ import annotations
 
-import requests
-
+import net
 from model import Task, normalize_notes, parse_time
 
 API = "https://tasks.googleapis.com/tasks/v1"
@@ -14,7 +13,7 @@ class GoogleTasks:
     name = "google"
 
     def __init__(self, client_id: str, client_secret: str, refresh_token: str, list_id: str = "@default"):
-        r = requests.post(
+        r = net.session(retry_post=True).post(
             TOKEN_URL,
             data={
                 "client_id": client_id,
@@ -25,7 +24,7 @@ class GoogleTasks:
             timeout=TIMEOUT,
         )
         r.raise_for_status()
-        self.s = requests.Session()
+        self.s = net.session()
         self.s.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
         self.list_id = list_id
 

@@ -6,8 +6,7 @@ import re
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
-import requests
-
+import net
 from model import Task, normalize_notes, parse_time
 
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -21,7 +20,7 @@ class MicrosoftTodo:
 
     def __init__(self, client_id: str, refresh_tokens: list[str], list_name: str | None = None, tz: str = "Europe/Rome"):
         self.new_refresh_token, access = self._login(client_id, refresh_tokens)
-        self.s = requests.Session()
+        self.s = net.session()
         self.s.headers["Authorization"] = f"Bearer {access}"
         self.tz = ZoneInfo(tz)
         self.list_id = self._find_list(list_name)
@@ -30,8 +29,9 @@ class MicrosoftTodo:
     def _login(client_id: str, refresh_tokens: list[str]) -> tuple[str | None, str]:
         """Prova i refresh token in ordine (prima quello salvato, poi quello nei secret)."""
         last = None
+        auth = net.session(retry_post=True)
         for token in refresh_tokens:
-            r = requests.post(
+            r = auth.post(
                 TOKEN_URL,
                 data={"client_id": client_id, "grant_type": "refresh_token", "refresh_token": token, "scope": SCOPES},
                 timeout=TIMEOUT,
