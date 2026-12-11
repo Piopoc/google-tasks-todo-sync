@@ -17,8 +17,11 @@ Google Tasks  ⇄  (questo script)  ⇄  Microsoft To Do  ⇄  (Samsung)  ⇄  S
 | Completata sì/no | |
 | Data di scadenza | solo il giorno: Google Tasks non gestisce l'ora |
 | Eliminazione | se elimini da un lato, sparisce anche dall'altro |
+| Sottoelementi | sottoattività di Google ⇄ "passaggi" di To Do (= sottoelementi dei memo Samsung): testo e spunta |
 
-Non sincronizzati: orario del promemoria, ripetizioni, sotto-attività (le sotto-attività di Google diventano attività normali), allegati.
+Non sincronizzati: orario del promemoria, ripetizioni, allegati, note e scadenze delle
+sottoattività (i passaggi di To Do hanno solo testo e spunta). Se lo stesso sottoelemento
+cambia su entrambi i lati tra due giri, vince Microsoft: i passaggi non hanno un orario di modifica.
 
 Viene sincronizzata **una lista per lato**: di default "Le mie attività" su Google e "Attività" su To Do.
 

@@ -7,7 +7,7 @@ from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 import net
-from model import Task, normalize_notes, parse_time
+from model import Sub, Task, normalize_notes, parse_time
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 TOKEN_URL = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
@@ -64,7 +64,42 @@ class MicrosoftTodo:
         return f"{base}/{task_id}" if task_id else base
 
     def list_tasks(self) -> list[Task]:
-        return [self._to_task(t) for t in self._get_all(f"{self._url()}?$top=100")]
+        tasks = []
+        for raw in self._get_all(f"{self._url()}?$top=100&$expand=checklistItems"):
+            task = self._to_task(raw)
+            items = raw.get("checklistItems")
+            if items is None:  # $expand non applicato: li chiediamo a parte
+                items = self._get_all(f"{self._url(task.id)}/checklistItems")
+            task.steps = [self._to_sub(i) for i in items]
+            tasks.append(task)
+        return tasks
+
+    def _steps_url(self, task_id: str, step_id: str = "") -> str:
+        base = f"{self._url(task_id)}/checklistItems"
+        return f"{base}/{step_id}" if step_id else base
+
+    def create_step(self, task_id: str, sub: Sub) -> Sub:
+        r = self.s.post(self._steps_url(task_id), json=self._sub_body(sub), timeout=TIMEOUT)
+        r.raise_for_status()
+        return self._to_sub(r.json())
+
+    def update_step(self, task_id: str, step_id: str, sub: Sub) -> Sub:
+        r = self.s.patch(self._steps_url(task_id, step_id), json=self._sub_body(sub), timeout=TIMEOUT)
+        r.raise_for_status()
+        return self._to_sub(r.json())
+
+    def delete_step(self, task_id: str, step_id: str) -> None:
+        r = self.s.delete(self._steps_url(task_id, step_id), timeout=TIMEOUT)
+        if r.status_code != 404:
+            r.raise_for_status()
+
+    @staticmethod
+    def _sub_body(sub: Sub) -> dict:
+        return {"displayName": sub.title, "isChecked": sub.completed}
+
+    @staticmethod
+    def _to_sub(i: dict) -> Sub:
+        return Sub(i["id"], i.get("displayName", ""), bool(i.get("isChecked")))
 
     def create(self, task: Task) -> Task:
         body = {k: v for k, v in self._body(task).items() if v is not None}

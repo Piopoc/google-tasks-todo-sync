@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import net
-from model import Task, normalize_notes, parse_time
+from model import Sub, Task, normalize_notes, parse_time
 
 API = "https://tasks.googleapis.com/tasks/v1"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -62,6 +62,31 @@ class GoogleTasks:
         if r.status_code != 404:
             r.raise_for_status()
 
+    def create_sub(self, parent_id: str, sub: Sub, previous: str | None = None) -> Sub:
+        params = {"parent": parent_id}
+        if previous:
+            params["previous"] = previous
+        r = self.s.post(self._url(), params=params, json=self._sub_body(sub), timeout=TIMEOUT)
+        r.raise_for_status()
+        return self._to_sub(r.json())
+
+    def update_sub(self, task_id: str, sub: Sub) -> Sub:
+        # Solo titolo e stato: note e scadenza della sottoattività restano intatte.
+        r = self.s.patch(self._url(task_id), json=self._sub_body(sub), timeout=TIMEOUT)
+        r.raise_for_status()
+        return self._to_sub(r.json())
+
+    @staticmethod
+    def _sub_body(sub: Sub) -> dict:
+        body = {"title": sub.title, "status": "completed" if sub.completed else "needsAction"}
+        if not sub.completed:
+            body["completed"] = None
+        return body
+
+    @staticmethod
+    def _to_sub(t: dict) -> Sub:
+        return Sub(t["id"], t.get("title", ""), t.get("status") == "completed", t.get("deleted", False))
+
     @staticmethod
     def _to_task(t: dict) -> Task:
         return Task(
@@ -72,6 +97,8 @@ class GoogleTasks:
             due=t["due"][:10] if t.get("due") else None,
             updated=parse_time(t["updated"]),
             deleted=t.get("deleted", False),
+            parent=t.get("parent"),
+            position=t.get("position", ""),
         )
 
     @staticmethod

@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from engine import MassDeleteError, sync  # noqa: E402
-from model import Task  # noqa: E402
+from model import Sub, Task  # noqa: E402
 
 _ids = itertools.count()
 
@@ -42,6 +42,106 @@ class FakeService:
 
     def by_title(self, title):
         return next(t for t in self.tasks.values() if t.title == title)
+
+
+class FakeGoogle(FakeService):
+    """Le sottoattività stanno nella stessa lista, con il campo parent."""
+
+    def create_sub(self, parent_id, sub, previous=None):
+        new = Task(f"{self.prefix}{next(_ids)}", sub.title, completed=sub.completed,
+                   parent=parent_id, position=f"{next(_ids):08d}")
+        self.tasks[new.id] = new
+        self.writes += 1
+        return Sub(new.id, new.title, new.completed)
+
+    def update_sub(self, task_id, sub):
+        self.tasks[task_id] = replace(self.tasks[task_id], title=sub.title, completed=sub.completed)
+        self.writes += 1
+        return Sub(task_id, sub.title, sub.completed)
+
+    def subs_of(self, parent_id):
+        return [t for t in self.tasks.values() if t.parent == parent_id and not t.deleted]
+
+
+class FakeMicrosoft(FakeService):
+    """I passaggi sono salvati a parte, per attività."""
+
+    def __init__(self, prefix, tasks=(), steps=None):
+        super().__init__(prefix, tasks)
+        self.steps = {tid: {s.id: s for s in lst} for tid, lst in (steps or {}).items()}
+
+    def list_tasks(self):
+        return [replace(t, steps=[replace(s) for s in self.steps.get(t.id, {}).values()])
+                for t in self.tasks.values()]
+
+    def create_step(self, task_id, sub):
+        new = Sub(f"{self.prefix}s{next(_ids)}", sub.title, sub.completed)
+        self.steps.setdefault(task_id, {})[new.id] = new
+        self.writes += 1
+        return replace(new)
+
+    def update_step(self, task_id, step_id, sub):
+        self.steps[task_id][step_id] = Sub(step_id, sub.title, sub.completed)
+        self.writes += 1
+        return replace(self.steps[task_id][step_id])
+
+    def delete_step(self, task_id, step_id):
+        self.steps.get(task_id, {}).pop(step_id, None)
+        self.writes += 1
+
+
+class SubItemsTest(unittest.TestCase):
+    def setUp(self):
+        self.g = FakeGoogle("g", [Task("gp", "Spesa", position="1")])
+        self.m = FakeMicrosoft("m", [Task("mp", "Spesa")],
+                               steps={"mp": [Sub("ms1", "Latte"), Sub("ms2", "Pane", completed=True)]})
+        self.state = {}
+        sync(self.g, self.m, self.state)
+
+    def test_steps_become_google_subtasks(self):
+        subs = self.g.subs_of("gp")
+        self.assertEqual(sorted((t.title, t.completed) for t in subs), [("Latte", False), ("Pane", True)])
+
+    def test_google_subtask_becomes_step(self):
+        self.g.create_sub("gp", Sub("", "Uova"))
+        sync(self.g, self.m, self.state)
+        self.assertIn("Uova", [s.title for s in self.m.steps["mp"].values()])
+
+    def test_check_propagates_without_echo(self):
+        self.m.steps["mp"]["ms1"] = Sub("ms1", "Latte", completed=True)
+        sync(self.g, self.m, self.state)
+        latte = next(t for t in self.g.subs_of("gp") if t.title == "Latte")
+        self.assertTrue(latte.completed)
+        writes = (self.g.writes, self.m.writes)
+        report = sync(self.g, self.m, self.state)
+        self.assertEqual((self.g.writes, self.m.writes), writes)
+        self.assertEqual(report.summary(), "nessuna modifica")
+
+    def test_deleted_step_deletes_google_subtask(self):
+        del self.m.steps["mp"]["ms2"]
+        sync(self.g, self.m, self.state)
+        self.assertEqual([t.title for t in self.g.subs_of("gp")], ["Latte"])
+
+    def test_unread_steps_never_delete(self):
+        self.m.list_tasks = lambda: [replace(t, steps=None) for t in self.m.tasks.values()]
+        sync(self.g, self.m, self.state)
+        self.assertEqual(len(self.g.subs_of("gp")), 2)
+
+
+class MigrationTest(unittest.TestCase):
+    def test_flattened_google_subtask_becomes_step(self):
+        # Prima della modifica: la sottoattività "Latte" era stata copiata come attività separata.
+        g = FakeGoogle("g", [Task("gp", "Spesa", position="1"), Task("gc", "Latte", parent="gp", position="2")])
+        m = FakeMicrosoft("m", [Task("mp", "Spesa"), Task("mc", "Latte")])
+        latte = Task("x", "Latte")
+        state = {"pairs": [
+            {"g": "gp", "m": "mp", "gh": Task("x", "Spesa").fingerprint(), "mh": Task("x", "Spesa").fingerprint()},
+            {"g": "gc", "m": "mc", "gh": latte.fingerprint(), "mh": latte.fingerprint()},
+        ]}
+        report = sync(g, m, state)
+        self.assertNotIn("mc", m.tasks)  # copia separata rimossa
+        self.assertEqual([s.title for s in m.steps["mp"].values()], ["Latte"])  # ora è un passaggio
+        self.assertEqual(report.counts["sottoattività Google convertite in passaggi"], 1)
 
 
 class SyncTest(unittest.TestCase):
